@@ -5,9 +5,43 @@ import os
 import subprocess
 import glob
 import stat
-from pwd import getpwuid
+try:
+    from pwd import getpwuid
+except ModuleNotFoundError:
+    def getpwuid(x):
+        raise KeyError
 from optparse import OptionParser
+import sys
 
+
+try:
+    import colorama
+except ImportError:
+    colorama = None
+
+is_win = sys.platform.startswith('win')
+guess_color_available = colorama or (not is_win) or (is_win and ('TERM' in os.environ or 'TERM_PROGRAM' in os.environ))
+
+
+if is_win and colorama:
+    # TODO only do below for Windows? looks like it may be a NOOP so may not need a windows check
+    try:
+        colorama.just_fix_windows_console()
+    except AttributeError:
+        # older version, for example '0.4.4'
+        colorama.init()
+
+use_color = guess_color_available
+if os.environ.get('NO_COLOR') or not sys.stdout.isatty():  # NO_COLOR https://no-color.org/
+    # skips processing for doing highlighting
+    use_color = False
+
+if use_color:
+    COLOR_SET = "\x1b[38;5;%sm"  # NOTE parameter!
+    COLOR_RESET = "\x1b[00m"
+else:
+    COLOR_SET = ""
+    COLOR_RESET = ""
 
 # File extension descriptions.
 # Format: "EXTENSION": [u"ICON","COLOR CODE"]
@@ -106,7 +140,9 @@ EXTENSIONS = {":FILE":	[u"", "216"],
 
 # Formats colors. Makes printing a bit easier.
 def colorfmt(c):
-    return "\x1b[38;5;%sm" % c
+    if COLOR_SET:
+        return COLOR_SET % c
+    return COLOR_SET
 
 def permissions_to_unix_name(st):
     is_dir = 'd' if stat.S_ISDIR(st.st_mode) else '-'
@@ -147,7 +183,7 @@ if __name__ == '__main__':
     parser.add_option("-d", "--dir", dest="dir", default='')
     (options, args) = parser.parse_args()
 
-    files = glob.glob(options.dir + '.*') + glob.glob(options.dir + '*')
+    files = glob.glob(os.path.join(options.dir, '.*')) + glob.glob(os.path.join(options.dir, '*'))
     formattedfiles = []
 
     for f in sorted(files, key=lambda v: v.upper(),):
@@ -177,7 +213,7 @@ if __name__ == '__main__':
         formattedfiles.append((file_line, file_color))
     fstr = ''
     for f in formattedfiles:
-        fstr += f[0]+"\n"
+        fstr += f[0]+COLOR_RESET+"\n"
 
     if not options.is_list:
         # Temporary file because I can't pipe the string to column yet -
